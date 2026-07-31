@@ -1,0 +1,33 @@
+﻿{
+    "name":  "codex-control-claude",
+    "version":  "0.1.0",
+    "description":  "Delegate controlled coding tasks from Codex to Claude Code.",
+    "author":  {
+                   "name":  "Local developer"
+               },
+    "license":  "MIT",
+    "keywords":  [
+                     "claude-code",
+                     "delegation",
+                     "mcp",
+                     "coding-agent"
+                 ],
+    "skills":  "./skills/",
+    "mcpServers":  "./.mcp.json",
+    "interface":  {
+                      "displayName":  "Codex Control Claude",
+                      "shortDescription":  "让 Codex 受控调用 Claude Code 完成编码任务。",
+                      "longDescription":  "在指定项目目录中启动、轮询、续接和取消 Claude Code 任务，并保留显式权限审批。",
+                      "developerName":  "Local developer",
+                      "category":  "Developer Tools",
+                      "capabilities":  [
+                                           "Interactive",
+                                           "Write"
+                                       ],
+                      "defaultPrompt":  [
+                                            "让 Claude Code 在当前项目中分析这个问题。",
+                                            "委派 Claude Code 实现这项修改，并保留命令审批。",
+                                            "查看或取消当前 Claude Code 任务。"
+                                        ]
+                  }
+}

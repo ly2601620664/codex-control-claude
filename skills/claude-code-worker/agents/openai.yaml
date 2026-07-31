@@ -1,0 +1,12 @@
+interface:
+  display_name: "Codex Control Claude"
+  short_description: "让 Codex 受控派遣 Claude Code 执行编码任务。"
+  default_prompt: "Use $codex-control-claude and only the codex-control-claude MCP server's four lifecycle tools; if they are unavailable, ask me to fully restart Codex instead of falling back to any Agent tool."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "codex-control-claude"
+      description: "本地 Claude Code 任务与会话控制工具。"
+      transport: "stdio"
+policy:
+  allow_implicit_invocation: true

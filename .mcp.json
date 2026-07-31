@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "codex-control-claude": {
+      "cwd": ".",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "./scripts/start-mcp.ps1"
+      ]
+    }
+  }
+}
