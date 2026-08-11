@@ -3,10 +3,69 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$BridgePort = 15723
+$BridgeProcess = $null
+$BridgeStarted = $false
+$IsolatedConfigDir = $null
 
 function Get-DefaultConfigPath {
   $userProfile = [Environment]::GetFolderPath('UserProfile')
   return Join-Path $userProfile '.codex\plugin-data\codex-control-claude\provider.json'
+}
+
+function Start-OpenAIBridge([string]$ProviderConfigPath) {
+  $node = Get-Command 'node.exe' -ErrorAction SilentlyContinue
+  if ($null -eq $node) {
+    $node = Get-Command 'node' -ErrorAction SilentlyContinue
+  }
+  if ($null -eq $node) {
+    throw 'BRIDGE_NODE_MISSING: Node.js was not found for the OpenAI bridge.'
+  }
+
+  $bridgeScript = Join-Path $PSScriptRoot 'openai-bridge.mjs'
+  if (-not (Test-Path -LiteralPath $bridgeScript -PathType Leaf)) {
+    throw 'BRIDGE_SCRIPT_MISSING: scripts\openai-bridge.mjs was not found.'
+  }
+
+  $env:CCW_PROVIDER_CONFIG = $ProviderConfigPath
+  $env:CCW_BRIDGE_PORT = [string]$BridgePort
+  $BridgeProcess = Start-Process -FilePath $node.Source -ArgumentList $bridgeScript -PassThru -WindowStyle Hidden
+  $BridgeStarted = $true
+
+  $deadline = (Get-Date).AddSeconds(15)
+  while ((Get-Date) -lt $deadline) {
+    try {
+      $listener = [System.Net.Sockets.TcpClient]::new()
+      $listener.Connect('127.0.0.1', $BridgePort)
+      $listener.Close()
+      return
+    }
+    catch {
+      Start-Sleep -Milliseconds 300
+    }
+  }
+  throw "BRIDGE_START_TIMEOUT: OpenAI bridge did not start on port $BridgePort."
+}
+
+function New-IsolatedClaudeConfig {
+  # Claude Code CLI merges ~/.claude/settings.json into every session. That file
+  # can pin ANTHROPIC_BASE_URL to a different gateway and add hooks that block
+  # non-interactive runs. Point CLAUDE_CONFIG_DIR at a temporary directory that
+  # only contains the settings this worker needs so the bridge is the sole
+  # upstream and no user hooks are loaded.
+  $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('codex-control-claude-' + [Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $dir -Force | Out-Null
+
+  $settings = [ordered]@{
+    env = [ordered]@{
+      ANTHROPIC_BASE_URL = "http://127.0.0.1:$BridgePort"
+      ANTHROPIC_AUTH_TOKEN = 'local-bridge'
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+      API_TIMEOUT_MS = '600000'
+    }
+  }
+  $settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dir 'settings.json') -Encoding UTF8
+  return $dir
 }
 
 function Get-ProviderConfig([string]$Path) {
@@ -78,9 +137,12 @@ $environmentNames = @(
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_MODEL',
+  'CLAUDE_CONFIG_DIR',
   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
   'CLAUDE_CODE_MCP_DEFAULT_CLAUDE_COMMAND',
   'CLAUDE_CODE_MCP_DEFAULT_CLAUDE_PATH',
+  'CCW_PROVIDER_CONFIG',
+  'CCW_BRIDGE_PORT',
   'NO_COLOR'
 )
 $previousEnvironment = @{}
@@ -115,6 +177,12 @@ try {
   } else {
     $env:ANTHROPIC_API_KEY = $plainCredential
   }
+  Start-OpenAIBridge $ConfigPath
+  $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:$BridgePort"
+  $env:ANTHROPIC_AUTH_TOKEN = 'local-bridge'
+  $env:ANTHROPIC_API_KEY = 'local-bridge'
+  $IsolatedConfigDir = New-IsolatedClaudeConfig
+  $env:CLAUDE_CONFIG_DIR = $IsolatedConfigDir
   $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
   $env:CLAUDE_CODE_MCP_DEFAULT_CLAUDE_PATH = Find-NativeClaudeExecutable
   $env:NO_COLOR = '1'
@@ -137,6 +205,15 @@ catch {
   exit 1
 }
 finally {
+  if ($BridgeStarted -and $null -ne $BridgeProcess) {
+    try { Stop-Process -Id $BridgeProcess.Id -Force -ErrorAction SilentlyContinue } catch { }
+    $BridgeProcess = $null
+    $BridgeStarted = $false
+  }
+  if ($null -ne $IsolatedConfigDir -and (Test-Path -LiteralPath $IsolatedConfigDir)) {
+    try { Remove-Item -LiteralPath $IsolatedConfigDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    $IsolatedConfigDir = $null
+  }
   foreach ($name in $environmentNames) {
     if ($previousEnvironment.ContainsKey($name) -and $previousEnvironment[$name].Exists) {
       Set-Item -LiteralPath "Env:$name" -Value $previousEnvironment[$name].Value

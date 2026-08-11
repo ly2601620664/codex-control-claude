@@ -91,10 +91,21 @@ C:\Users\<你>\.codex\plugin-data\codex-control-claude\provider.json
 
 1. Codex 调用 `claude_code` 工具，传入 prompt、cwd 和工具策略
 2. 插件的 MCP 服务器（`start-mcp.ps1`）读取加密的 provider 配置
-3. 设置 `ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL` 和认证环境变量
-4. 通过 npx 启动 `@leo000001/claude-code-mcp` 作为 MCP 服务器子进程
-5. Codex 通过 `claude_code_check` 轮询状态，通过 `claude_code_reply` 续接
-6. 任务完成后返回结果、变更文件和验证信息
+3. 启动本地 OpenAI 兼容桥（`openai-bridge.mjs`），把 Anthropic Messages 请求转换为 OpenAI Chat Completions 格式
+4. 设置 `ANTHROPIC_BASE_URL` 指向本地桥，并用隔离的 `CLAUDE_CONFIG_DIR` 避免全局配置干扰
+5. 通过 npx 启动 `@leo000001/claude-code-mcp` 作为 MCP 服务器子进程
+6. Codex 通过 `claude_code_check` 轮询状态，通过 `claude_code_reply` 续接
+7. 任务完成后返回结果、变更文件和验证信息
+
+### OpenAI 兼容模式
+
+部分第三方网关（如 opencode.ai/zen）对非 Claude 模型只暴露 OpenAI Chat Completions 协议。
+插件内置的 `openai-bridge.mjs` 会自动完成协议转换：
+
+- Anthropic `/v1/messages` 请求 → OpenAI `/v1/chat/completions` 请求（自动补充 `stream_options.include_usage` 和网关特征头）
+- OpenAI 流式响应 → Anthropic SSE 事件（`message_start` / `content_block_delta` / `message_stop`）
+
+因此可以通过配置向导选择任意 OpenAI 兼容模型，例如 opencode.ai/zen 的 `deepseek-v4-flash-free`。
 
 ## 安全说明
 
@@ -110,6 +121,7 @@ C:\Users\<你>\.codex\plugin-data\codex-control-claude\provider.json
 | `scripts/configure-provider.ps1` | 配置第三方 API 凭证 |
 | `scripts/doctor.ps1` | 诊断 CLI、provider 和 MCP 状态 |
 | `scripts/start-mcp.ps1` | MCP 服务器启动入口（由 Codex 自动调用） |
+| `scripts/openai-bridge.mjs` | 本地 Anthropic→OpenAI 协议转换桥 |
 | `scripts/smoke-test.mjs` | 端到端冒烟测试 |
 
 ## 许可证
